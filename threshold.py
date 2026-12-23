@@ -24,7 +24,9 @@ yes = lambda v: str(v).strip().lower() in ("yes", "y", "true", "1", "כן")  # n
 def main() -> None:
     human = list(csv.DictReader((ROOT / "results" / "human.csv").open(encoding="utf-8")))
     res = {r["id"]: r for r in csv.DictReader((ROOT / "results" / "A.csv").open(encoding="utf-8"))}
-    data = [(yes(h["human_a"]) and yes(h["human_b"]), float(res[h["id"]]["cosine_sim"])) for h in human]
+    both = all(h["human_b"].strip() for h in human)      # until human_b is in: human_a alone
+    data = [((yes(h["human_a"]) and yes(h["human_b"])) if both else yes(h["human_a"]),
+             float(res[h["id"]]["cosine_sim"])) for h in human]
     ts = [round(0.60 + 0.05 * i, 2) for i in range(8)]
     rows = []
     for t in ts:
@@ -33,7 +35,7 @@ def main() -> None:
         rows.append((t, fp, fn, FP_COST * fp + fn, sum((c >= t) == k for k, c in data) / len(data)))
     best = min(rows, key=lambda r: (r[3], -r[0]))
     lines = ["# Cosine threshold sweep vs the human labels", "",
-             f"{len(data)} rows; consensus label (both humans said 'kept'): {sum(k for k, _ in data)} kept, "
+             f"{len(data)} rows; label = {'consensus of human_a and human_b' if both else 'human_a only'}: {sum(k for k, _ in data)} kept, "
              f"{sum(not k for k, _ in data)} broken.", "",
              f"| threshold | FP (broken passed) | FN (good rejected) | cost = {FP_COST}*FP + FN | accuracy |",
              "|---:|---:|---:|---:|---:|"]

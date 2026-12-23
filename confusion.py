@@ -4,8 +4,10 @@
 # ///
 """confusion.py - join results/human.csv with results/A.csv by id.
 
-Positive = meaning kept. Two confusion matrices against the human label:
-(1) the judge's meaning_preserved, (2) cosine_sim >= 0.85.
+Positive = meaning kept. Confusion matrices against the human label
+(consensus of human_a and human_b, or human_a alone until human_b is in):
+(1) the sonnet judge, (2) the haiku judge (A-haikujudge.csv), (3) cosine_sim >= 0.85,
+(4) cosine_sim >= the threshold that threshold.py recommends (0.95).
 For each: TP, FP, FN, TN, accuracy, precision, recall.
 Writes results/confusion.md and results/confusion.png.
 """
@@ -33,15 +35,20 @@ def matrix(pairs):
 
 def main() -> None:
     human = list(csv.DictReader((ROOT / "results" / "human.csv").open(encoding="utf-8")))
-    if any(not h["human_kept"].strip() for h in human):
-        raise SystemExit("results/human.csv: fill human_kept (yes/no) in every row first")
+    both = all(h["human_b"].strip() for h in human)
+    for h in human:
+        h["human_kept"] = "yes" if yes(h["human_a"]) and (not both or yes(h["human_b"])) else "no"
     a = {r["id"]: r for r in csv.DictReader((ROOT / "results" / "A.csv").open(encoding="utf-8"))}
+    hj = {r["id"]: r for r in csv.DictReader((ROOT / "results" / "A-haikujudge.csv").open(encoding="utf-8"))}
     rows = [(h, a[h["id"]]) for h in human]
-    judges = {"judge agent": [(yes(h["human_kept"]), yes(r["meaning_preserved"])) for h, r in rows],
-              f"cosine >= {THRESHOLD}": [(yes(h["human_kept"]), float(r["cosine_sim"]) >= THRESHOLD) for h, r in rows]}
+    judges = {"judge agent (sonnet)": [(yes(h["human_kept"]), yes(r["meaning_preserved"])) for h, r in rows],
+              "judge agent (haiku)": [(yes(h["human_kept"]), yes(hj[h["id"]]["meaning_preserved"])) for h, r in rows],
+              f"cosine >= {THRESHOLD}": [(yes(h["human_kept"]), float(r["cosine_sim"]) >= THRESHOLD) for h, r in rows],
+              "cosine >= 0.95": [(yes(h["human_kept"]), float(r["cosine_sim"]) >= 0.95) for h, r in rows]}
     res = {k: matrix(v) for k, v in judges.items()}
     lines = ["# Confusion matrices: judges vs the human label (positive = meaning kept)", "",
-             f"{len(rows)} blind human labels (`results/human.csv`).", "",
+             f"{len(rows)} blind human labels (`results/human.csv`, "
+             f"{'consensus of human_a and human_b' if both else 'human_a'}).", "",
              "| judge | TP | FP | FN | TN | acc | prec | rec |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for k, m in res.items():
         lines.append(f"| {k} | {m['TP']} | {m['FP']} | {m['FN']} | {m['TN']} | {m['acc']:.2f} | {m['prec']:.2f} | {m['rec']:.2f} |")
@@ -52,7 +59,7 @@ def main() -> None:
     best = max(res, key=lambda k: res[k]["acc"])
     lines += ["", f"**Agrees more with the humans: {best}** (accuracy {res[best]['acc']:.2f})."]
     (ROOT / "results" / "confusion.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    fig, axes = plt.subplots(1, 2, figsize=(9, 4))
+    fig, axes = plt.subplots(1, len(res), figsize=(4.6 * len(res), 4))
     for ax, (k, m) in zip(axes, res.items()):
         grid = [[m["TP"], m["FN"]], [m["FP"], m["TN"]]]
         ax.imshow(grid, cmap="Blues")

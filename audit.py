@@ -29,6 +29,12 @@ def main() -> str:
                 tot[key]["calls"] += 1
             if "raw" in d:                                   # rejudge logs have no steps
                 tot[f"testing: judge ({name})"]["calls"] += 1
+        res = ROOT / "results" / f"{name}.csv"
+        if name.endswith("judge") and res.exists():          # rejudge costs live in its CSV
+            import csv
+            for r in csv.DictReader(res.open(encoding="utf-8")):
+                for f in ("input_tokens", "output_tokens", "cost_usd", "seconds"):
+                    tot[f"testing: judge ({name})"][f] += float(r[f] or 0)
     for f in ("step4-a", "step4-b"):
         p = ROOT / "runs" / f"{f}.json"
         if p.exists():
